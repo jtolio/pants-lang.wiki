@@ -2,4 +2,20 @@
 
 = Introduction to Pants =
 
-coming soon
+== About Pants ==
+
+At its lowest level, Pants is simply Lambda Calculus with some syntax sugar in continuation-passing-style translated to C.
+
+A common feeling within the software engineering community is that language expressiveness comes at the cost of performance, and Pants is setting out to disprove that hypothesis. Pants is an attempt to create a powerful scripting-like language with full support for fancy custom control structures and DSLs without any performance compromises.
+
+Of course, in its current *very alpha* state, there is an incredibly unfortunate amount of performance compromise.
+
+== Pants syntax ==
+
+The basic grammar (which will be explained in more detail) is as follows:
+
+{{{
+<coming soon> := <really>
+}}}
+
+If I haven't gotten sick of trying to figure out Boost::Spirit::Qi (or C++ parser combinators in general) by the time you read this, you can find the full grammer in a strange C++ syntax in [http://code.google.com/p/pants-lang/source/browse/src/parser.cpp parser.cpp].

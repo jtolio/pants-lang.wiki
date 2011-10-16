@@ -15,7 +15,56 @@ Of course, in its current *very alpha* state, there is an incredibly unfortunate
 The basic grammar (which will be explained in more detail) is as follows:
 
 {{{
-<coming soon> := <really>
+<program>      := <expression>*
+
+<expression>   := <assignment>
+                | <application>
+                
+<assignment>   := <term> (`=` | `:=`) <expression> 
+
+<appliciation> := <term>+
+<term>         := <header>* <value> <trailer>*
+<header>       := <left-open-call-indicator>
+<trailer>      := <right-open-call-indicator>
+                | <index>
+                | <field>
+                | <closed-call>
+
+<index>        := `[` <expression>+ `]`
+<field>        := `.` <identifier>
+
+<closed-call>  := `(` [ <out-argument>+ `;` ] <out-argument>* `)`
+
+
+<out-argument> := <application>
+                | <identifier> `:` <application>
+                | `:(` <expression>+ `)`
+                | `::(` <expression>+ `)`
+
+<value>        := `(` <expression>+ `)`
+                | <function>
+                | <bytestring>
+                | <charstring>
+                | <identifier>
+                | <integer>
+                | <float>
+                | <dictionary>
+                | <array>
+
+<function>     := `{` [ `|` [ <in-argument>+ `;` ] <in-argument>+ `|` ]
+                      <expression>+ `}`
+
+<in-argument>  := <identifier>
+                | <identifier> `:` <application>
+                | `:(` <identifier> `)`
+                | `::(` <identifier> `)`
+
+<array>        := `[` <application>* `]`
+
+<dictionary>   := `{` (<application> `:` <application>)* `}`
+
+<left-open-call-indicator>  := `@` | `.`
+<right-open-call-indicator> := `.`
 }}}
 
 If I haven't gotten sick of trying to figure out Boost::Spirit::Qi (or C++ parser combinators in general) by the time you read this, you can find the full grammer in a strange C++ syntax in [http://code.google.com/p/pants-lang/source/browse/src/parser.cpp parser.cpp].

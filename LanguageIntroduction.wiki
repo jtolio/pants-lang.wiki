@@ -6,7 +6,7 @@
 
 At its lowest level, Pants is simply Lambda Calculus in continuation-passing-style with some syntax sugar translated to C.
 
-A common feeling within the software engineering community is that language expressiveness comes at the cost of performance, and Pants is setting out to disprove that hypothesis. Pants is an attempt to create a powerful scripting-like language with full support for fancy custom control structures and DSLs without any performance compromises.
+A common feeling within the software engineering community is that language expressiveness can come at the cost of performance, and Pants is setting out to disprove that hypothesis. Pants is an attempt to create a powerful scripting-like language with full support for fancy custom control structures and DSLs without any performance compromises.
 
 Of course, in its current *very alpha* state, there is an incredibly unfortunate amount of performance compromise.
 

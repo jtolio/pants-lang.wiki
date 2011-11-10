@@ -1,6 +1,8 @@
 #summary Introduction to Pants
 
-= Introduction to Pants =
+= How to use Pants =
+
+*This introduction is under development. Beware incomplete thoughts and poor writing.*
 
 == About Pants ==
 
@@ -8,7 +10,7 @@ At its lowest level, Pants is simply Lambda Calculus in continuation-passing-sty
 
 A common feeling within the software engineering community is that language expressiveness can come at the cost of performance, and Pants is setting out to disprove that hypothesis. Pants is an attempt to create a powerful scripting-like language with full support for fancy custom control structures and DSLs without any performance compromises or any messy scope bloat.
 
-Of course, in its current *very alpha* state, there is an incredibly unfortunate amount of performance compromise.
+Of course, in its current *very alpha* state, there is an incredibly unfortunate amount of performance compromise. However, a primary design goal is to create a language that is easy to analyze statically, and therefore provide future deep optimizations.
 
 == Pants syntax ==
 
@@ -67,4 +69,374 @@ The basic grammar (which will be explained in more detail) is as follows:
 <right-open-call-indicator> := `.`
 }}}
 
+Notably, an identifier is any set of unicode characters, excluding the following set: 
+{{{
+' ', '\n', '\r', '\t', ';', ',', '(', ')', '[', ']', '{', '}', '|', "'", '"', '.', ':', '@', and '#'
+}}}
+
+Further, an identifier can't start with a digit, and cannot be simply "=". This means that the *only* keyword in Pants is "=".
+
 If I haven't gotten sick of trying to figure out Boost::Spirit::Qi (or C++ parser combinators in general) by the time you read this, you can find the full grammer in a strange C++ syntax in [http://code.google.com/p/pants-lang/source/browse/src/parser.cpp parser.cpp].
+
+== Okay, Pants syntax in English ==
+
+=== Expressions ===
+
+Pants is simply a series of _expressions_. An expression can be either an _assignment_ or an _application_. Expressions are separated by newlines or semicolons. An assignment is simply a variable name, a specific assignment operator (there's two, more on that in a minute), and a subexpression.
+
+An application is where things get interesting.
+
+=== Terms and values ===
+
+An application, in the context of Pants, is a space-separated list of one or more _terms_. A term is a piece of syntax you're probably used to. All of the following examples are terms:
+
+{{{
+  1
+  variable
+  object.field
+  array[index]
+  "hello world"
+  myfunction(1, 2)
+  {"key1": "value1"}
+  {|arg1, arg2| print(arg1, arg2)}
+  (some sub expression)
+}}}
+
+Notice that a term can be a value or something more complicated. Pants has a simple list of value types, but those value types include user-created objects, anonymous functions, strings, etc. Note that a dictionary and an anonymous function are similar in syntax. The following are dictionaries:
+
+{{{
+  {}
+  {"key1": "value1"}
+  {1: 2, 3: "4"}
+}}}
+
+while the following are anonymous functions:
+
+{{{
+  {"value"}
+  {print("value")}
+  {|x| print(x)}
+  {|x,y| print(y)}
+}}}
+
+=== Applications and function calls ===
+
+If an application is made up of simply one term, the value of the application is just that term.
+
+However, if an application is made up of two or more terms, then the application turns into an "open" function call.
+
+There's two types of function calls in Pants - open calls, and closed calls. Closed calls are in the traditional syntax you're used to. Closed calls have a function value followed by a parenthetical list of arguments. Closed function calls are parsed as a single term, and examples of closed function calls are:
+
+{{{
+  factorial(10)
+  ackermann(4,3)
+  print("hello")
+  socket.write(data, len)
+}}}
+
+An open call, in contrast, has no parenthetical argument list. In an application with two or more terms, in the absence of a _call indicator_ (more on call indicators in a second), the first term is assumed to be a function, and the remaining terms are assumed to be arguments. As a result, the following is a list of examples of open calls:
+
+{{{
+  factorial 10
+  ackermann 4 3
+  print "hello"
+  socket.write data len
+}}}
+
+This list of examples is semantically identical to the previous list of closed call examples.
+
+An interesting caveat is that 
+
+{{{
+  do_stuff()
+}}}
+
+and
+
+{{{
+  do_stuff
+}}}
+
+are not semantically identical. The first evaluates to the return value of the `do_stuff` function call, whereas the second evaluates to the `do_stuff` function itself. Since the second `do_stuff` example is not a two-or-more term application, the value of the application is the single term it consists of.
+
+This open-call behavior gives you the ability to write powerful and expressive domain specific languages and language extensions. Recall how easy it is to define an anonymous function. Pants implements the traditional `if` keyword as a regular library function that takes two (optionally 3) arguments. The following two `if` function calls are identical:
+
+{{{
+  if (some_predicate(val1, val2)) {
+    print "true!"
+  }
+
+  if((some_predicate(val1, val2)), {print "true!"})
+}}}
+
+=== Call indicators and left arguments ===
+
+So far, we've only discussed functions that take arguments on the right side of the function call. In fact, most languages only support arguments on the right-hand-side of the function identifier. Pants, however, supports left arguments as well. 
+
+Recall that in the absence of a call indicator, a two-or-more term application assumes that the first term is the function to call. However, an application allows for one of the terms to have a call indicator specified. If a call indicator is specified, then the term with the call indicator is the function to call. A call indicator is either a trailing period, a preceding period, or a preceding at-symbol.
+
+Suppose we wanted to support something like Ruby's `unless` trailing keyword. We want to use it in the following example:
+
+{{{
+  { print "we did it!" } @unless we_didnt
+}}}
+
+In this example, we are going to run the anonymous function that outputs "we did it!" as long as the variable `we_didnt` is false. Here, the at-sign is a call-indicator, saying that in this 3-term application, `unless` is the function we want to run. We're going to provide the anonymous function as the first _left-argument_ and the value of `we_didnt` as the first _right-argument_.
+
+So, we need `unless` to be defined as a function that takes one left and one right argument. Turns out, we can do that as follows:
+
+{{{
+  unless = {|code_thunk; predicate|
+   if (not predicate) {
+     code_thunk()
+   }
+  }
+}}}
+
+Here, the semicolon in the argument definition list separates left-arguments and right-arguments.
+
+Observant readers will note that we can rewrite `unless` a little more simply as:
+
+{{{
+  unless = {|code_thunk; predicate| if (not predicate) code_thunk}
+}}}
+
+=== Advanced argument passing ===
+
+Pants supports a whole slew of argument passing styles, such as arbitrary argument lists (both passing and receiving), default values in function definitions, keyword arguments, and a number of other things.
+
+TODO
+
+== Semantics ==
+
+To explain the semantics of Pants, we'll start off with a simple program. Here, we'll implement the standard `while` loop, then add features as we need them, such as `break` and `continue`.
+
+=== Call-by-value ===
+
+Let's take a first stab at it.
+
+{{{
+  while = {|test, body|
+    if test() {
+      body()
+      while(test, body)
+    }
+  }
+
+  myval = true
+  while {myval} {
+    print "hi"
+    myval := false
+  }
+}}}
+
+The definition of `while` here is recursive, and works because Pants supports tail-recursion. In other words, `while` will loop because the `while` is calling itself, and due to tail-recursion, the stack doesn't grow and waste memory.
+
+You'll notice that in this example, `test` is an anonymous function that returns `myval`. What happens if we wrote `while` like this?:
+
+{{{
+  # Broken implementation of while
+  while = {|test, body|
+    if test {
+      body()
+      while(test, body)
+    }
+  }
+
+  myval = true
+  while (myval) {
+    print "hi"
+    myval := false
+  }
+}}}
+
+Here, we've simply changed the definition of `while` to not call `test` like a function, and we've changed the usage of `while` to take `myval` surrounded by parenthesis instead of brackets.
+
+So what's wrong? We set `myval` to `true`, and then call `while` with it, so `while` gets `true` for `test`. We never actually re-evaluate `myval` at any point, so `while` will run forever. 
+
+In the correct definition, we're passing an anonymous function as the first argument to `while` that returns whatever the current value of `myval` is, so at each loop iteration of `while`, `myval` gets re-evaluated when we call `test` inside of `while`.
+
+=== Definition vs. mutation and variable hiding ===
+
+So, let's look at our usage of `while` again:
+
+{{{
+  myval = true
+  while {myval} {
+    print "hi"
+    myval := false
+  }
+}}}
+
+You may be wondering what's up with the two different kinds of assignment operators being used with `myval`. You also may recall that I briefly mentioned before that there are two forms of assignment in Pants.
+
+The first style of assignment is _definition_. When a variable gets defined, it is introduced into the scope as a new variable, regardless of any previous variables that have been defined. To specify a definition, the programmer uses a single equals "=". If we only used a single equals to assign values to `myval`, we would get not one, but two distinct, different variables named `myval`. But we don't want to make a new `myval` every loop iteration; we want to mutate the previously defined `myval`.
+
+The second style of assignment is _mutation_ and it is specified by a colon-equals, like ":=". When a variable is mutated, it must already be defined and in scope, and the value of that variable changes to whatever new value it is getting mutated to.
+
+=== Operators ===
+
+You may have noticed that there are a great deal of possible identifiers, with only one reserved identifier or keyword ("="). This means that the following are all completely valid identifiers, and thus, variables:
+
+{{{
+  +, -, /, *, ^, !, ==, <, <=, >, >=, !=
+}}}
+
+Because Pants supports left-arguments, all of the operators you are used to are defined simply as functions and require call-indicators for infix notation. E.g.:
+
+{{{
+  1 .+ 2
+  4 .- 2
+  1 .== 3
+  "hey" .!= "there"
+}}}
+
+All of the provided operators are defined to either accept one left and one right argument, two left arguments, or two right arguments, such that infix, prefix, and postfix notation are all supported.
+
+With this in mind, the following codeblock is equivalent:
+
+{{{
+  +(1, 2)
+  4 2 @-
+  == 1 3
+  "hey" !=. "there"
+}}}
+
+=== Full example: `each` ===
+
+We've now covered enough semantics to implement something slightly more useful, such as something like Ruby's `each` method. Let's assume an _iterable_ object has a size method and supports index operations.
+
+{{{
+  each = {|iterable; func|
+    i = 0
+    while {i .< iterables.size()} {
+      func(iterables[i])
+      i := i .+ 1
+    }
+  }
+}}}
+
+We can now use `each` as follows:
+
+{{{
+  [1, 2, 3] .each {|item|
+    print item
+  }
+}}}
+
+=== Returns ===
+
+Okay, let's say we want to write an `include?` function that checks an iterable for some item, and returns `true` if it exists, `false` otherwise. We want to use it like:
+
+{{{
+  [1, 2, 3] .include? 2 # should be true
+  [1, 2, 3] .include? 4 # should be false
+}}}
+
+Let's give it a shot.
+
+{{{
+  include? = {|iterable; item|
+    iterable .each {|possible_item|
+      if (possible_item .== item) {
+        return true
+      }
+    }
+    return false
+  }
+}}}
+
+Hold up cowboy, `return` out of what function? There's three anonymous functions there.
+
+Because of this problem, Pants does not define a `return` anywhere. However, Pants defines a new variable called `cont` (which stands for _continuation_, more on those later) at the beginning of every function scope. You can save this value in the function scope it makes sense to have and use it later.
+
+So, let's try again:
+
+{{{
+  include? = {|iterable; item|
+    return = cont
+    iterable .each {|possible_item|
+      if (possible_item .== item) {
+        return true
+      }
+    }
+    return false
+  }
+}}}
+
+Now this `include?` function works, because `return` returns out of the right function.
+
+You may be thinking, this `cont` thing is magical! You're right.
+
+=== Continuations ===
+
+Continuations are, as we just saw, essentially save-able wrappers of return statements.
+
+Notably, if you have saved a continuation, you can call it at _any point_ in time afterwards, and as _many times_ as you want. Check out this mind-bending example:
+
+{{{
+  saved_cont = null
+  myfunction = {
+    return = cont
+    saved_cont := return
+    return 1
+  }
+
+  val = myfunction()
+  print val
+  if (val .== 1) {
+    saved_cont 2
+  }
+}}}
+
+The output of this code example is:
+
+{{{
+  1
+  2
+}}}
+
+What is going on here? When `myfunction` is called, it saves its continuation, and then returns 1. We store the 1 in `val`, print `val`, and then check the value of `val`. If it's a 1, we call the continuation. So far so good.
+
+What happens when we call the saved continuation is that we fall out of the *original* call to `myfunction` with a return value of 2.
+
+So, in this alternate universe we just found ourselves in, where `myfunction` returned 2, we store the 2 in `val`, print `val`, and check if `val` is 1. It's not, so we're done.
+
+You can read more about continuations at [http://en.wikipedia.org/wiki/Continuation Wikipedia's continuation entry].
+
+=== Dynamic Variables ===
+
+TODO
+
+=== Full example: `break` and `continue` ===
+
+TODO
+
+{{{
+  while_dynamic_var = DynamicVar()
+  while = {|test, body|
+    if test() {
+      should_continue = { while_dynamic_var.call cont {body(); true} }()
+      if should_continue { while(test, body) }
+    }
+  }
+  break = { while_dynamic_var.get() false }
+  continue = { while_dynamic_var.get() true }
+}}}
+
+=== Exceptions ===
+
+TODO
+
+{{{
+  throw_dynamic_var = DynamicVar()
+  try = {|body, handler|
+    fall_out_of_try = cont
+    throw_dynamic_var.call {|error| fall_out_of_try handler(error)} body
+  }
+  throw = {|error| throw_dynamic_var.get() error}
+}}}
+
+=== Objects ===
+=== Arrays ===
+=== Dictionaries ===

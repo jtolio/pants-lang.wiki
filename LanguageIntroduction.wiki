@@ -406,35 +406,125 @@ You can read more about continuations at [http://en.wikipedia.org/wiki/Continuat
 
 === Dynamic Variables ===
 
-TODO
+You may be aware of the distinction between dynamic and lexical scoping. If not, suffice it to say that every mainstream programming language uses lexical scope. Let's write a motivating example:
+
+{{{
+  x = 1
+  f1 = { print x }
+  f2 = {
+    x = 2
+    f1()
+  }
+}}}
+
+In _lexical_ scoping, when a variable is encountered, its value is determined based on where it was last defined, lexically, in the source file. In the above example, with lexical scoping, `f2` will output 1.
+
+In _dynamic_ scoping on the other hand, when a variable is encountered, its value is determined based on the call stack. In the above example, with dynamic scoping, `f2` will output 2.
+
+There are pros and cons to both types of scoping, but it's clear that over decades of programming language research, lexical scoping is far better, clearer to understand, and easier to reason about. If you're interested in learning more about various types of language scoping rules, check out [http://en.wikipedia.org/wiki/Scope_(computer_science) Wikipedia's scope entry].
+
+Pants is lexically scoped.
+
+However, Pants *also* implements dynamic scoping; it just doesn't give you direct access to it. The only way to access dynamically scoped variables is through lexically-scoped proxy objects that you construct with the `DynamicVar` object constructor. And in case you're wondering, we'll talk more about objects later.
+
+Whenever you call the `DynamicVar` object constructor, a completely brand new dynamic variable is created for you that has not been used in your program before. Here's an example usage of `DynamicVar` which we'll walk through in a second:
+
+{{{
+  my_dv = DynamicVar()
+  my_dv.call "hello, dynamic scope" {
+    print my_dv.get()
+  }
+}}}
+
+First, `DynamicVar` is in fact a zero-argument function that returns an object. We save this dynamic variable proxy object in a lexical variable, `my_dv`.
+
+Second, dynamic variables are set using the `call` member function. The `call` member function takes two arguments. First, it takes the value to set the dynamic variable to, and second, it takes a block of code to run in which the dynamic variable is set to that value.
+
+Last, in any scope, you can retrieve the value of a dynamic variable by calling the `get` member function on the proxy object. If the dynamic variable isn't defined in your current call stack, an exception will be raised (more on exceptions in a minute).
+
+This allows you, along with continuations, to do some really interesting things.
 
 === Full example: `break` and `continue` ===
 
-TODO
+Let's rewrite `while` so that we can have `break` and `continue` control structures.
+
+First, the code, and then an explanation.
 
 {{{
-  while_dynamic_var = DynamicVar()
+  while_dv = DynamicVar()
   while = {|test, body|
     if test() {
-      should_continue = { while_dynamic_var.call cont {body(); true} }()
-      if should_continue { while(test, body) }
+      should_continue = { 
+        fall_out_of_should_continue = cont
+        while_dv.call fall_out_of_should_continue {
+          body()
+          true
+        }
+      }
+      if should_continue() {
+        while(test, body)
+      }
     }
   }
-  break = { while_dynamic_var.get() false }
-  continue = { while_dynamic_var.get() true }
+  break = { while_dv.get()(false) }
+  continue = { while_dv.get()(true) }
+}}}
+
+The overall strategy here is that within a `while` loop, we will define a dynamic variable that will allow for popping out of the loop using a continuation, which will take a value as to whether or not the loop should continue with the next iteration. We'll then define `break` and `continue` to use that dynamic variable appropriately.
+
+So, first, we instantiate a new dynamic variable proxy object. It's going to be used by `while`, `break`, and `continue`, so we define it first.
+
+Next, we define `while`. As before, `while` still works recursively, and, as before, the base case is to do nothing and just return if the `test` evaluates to `false`.
+
+In the case that `test` is true, though, we're going to run one loop iteration. We want some function that will return `true` if we should continue and loop again, and will return `false` if we need to stop. That function is `should_continue`.
+
+`should_continue` is very first going to save its own continuation. The continuation of `should_continue` is then stored in the dynamic variable, and the `body` of the loop is called. If `body` returns without incident, we want to loop again, so the last statement of the block is `true`. The last statement is then propagated up as `should_continue`'s return value.
+
+However, if for some reason the continuation of `should_continue` is called from within `body`, the rest of the `body` will *not* run, and that value will fall out of `should_continue` as the return value.
+
+So, we have all of the pieces in place. We'll see if `test` is good. If it is, we'll run `body`. If `body` completes successfully, we'll loop again. If `body` does not complete, it is due to a continuation being called, which will be due to `break` or `continue`. `break` will return `false`, meaning we should not loop again, whereas `continue` will return `true`.
+
+We've just implemented a fancy control structure completely within the language. Let's see how it works:
+
+{{{
+  while {true} {
+    print "still running"
+    if (all_done()) { break() }   # could also be: if all_done() break
+  }
 }}}
 
 === Exceptions ===
 
-TODO
+At this point, you may be wondering why, if dynamic scope can be so useful, why no currently popular language uses or supports it. The truth is nearly all modern languages support a very specialized use-case of dynamic scope: exceptions.
+
+If you think about it, exceptions are simply an exception handler data structure stored in dynamic scope. Whenever you start a `try`-block, a new exception handler is stored in dynamic scope for the exception handler dynamic variable, and all `throw` or `raise` does is call it. 
+
+With the addition of continuations, we can completely implement exceptions within Pants as well. 
 
 {{{
-  throw_dynamic_var = DynamicVar()
+  throw_dv = DynamicVar()
   try = {|body, handler|
     fall_out_of_try = cont
-    throw_dynamic_var.call {|error| fall_out_of_try handler(error)} body
+    throw_dv.call {|error| fall_out_of_try handler(error)} {
+      body()
+    }
   }
-  throw = {|error| throw_dynamic_var.get() error}
+  throw = {|error| throw_dv.get()(error)}
+}}}
+
+If you understood `while`, `break`, and `continue`, `try` and `throw` should actually look pretty straightforward to you.
+
+Pants does a little bit of extra work to make exceptions nice and useful - specifically, Pants keeps track of `throw_dv` and uses it at runtime for a number of runtime exceptions, such as array-out-of-bounds, invalid function calls, missing object fields, etc, etc.
+
+Let's see how exceptions work:
+
+{{{
+  try {
+    { throw "can't divide by zero!" } @unless (a .> 0)
+    print (b ./ a)
+  } {|e|
+    print "exception!" e
+  }
 }}}
 
 === Objects ===
